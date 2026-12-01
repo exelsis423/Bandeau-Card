@@ -852,8 +852,11 @@ class BandeauCard extends LitElement {
     .screen.dark .temp-good { --temp-color: #6ee26e; }
     .screen.dark .temp-warm { --temp-color: #ffb347; }
     .screen.dark .temp-hot  { --temp-color: #ff6b6b; }
+    .screen.dark { color: #fff; }
     .screen.dark .title,
-    .screen.dark .infos { color: #fff; opacity: 1; }
+    .screen.dark .infos,
+    .screen.dark .icon { color: #fff; opacity: 1; }
+    .screen.dark .tempbox { color: #111; }
     .screen.dark .big::before { color: rgba(255,255,255,0.05); }
 
 
