@@ -94,9 +94,10 @@ void main() {
 
   vec2 sp = uSun;
   float sd = length(p - sp);
-  col += uSunVis * (vec3(1.0, 0.97, 0.9) * smoothstep(0.045, 0.032, sd)
-       + vec3(1.0, 0.85, 0.6) * 0.30 * exp(-sd * 3.5)
-       + vec3(1.0, 0.92, 0.75) * 0.40 * exp(-sd * 14.0));
+  float sDisk = smoothstep(0.045, 0.032, sd);
+  col = mix(col, vec3(1.0, 0.80, 0.30), clamp(uSunVis * 0.45 * exp(-sd * 3.5), 0.0, 1.0));  // voile chaud large
+  col = mix(col, vec3(1.0, 0.88, 0.45), clamp(uSunVis * 0.80 * exp(-sd * 14.0), 0.0, 1.0)); // halo proche
+  col = mix(col, vec3(1.0, 0.93, 0.62), sDisk * uSunVis);                                   // disque jaune clair
 
   float t = uTime;
   vec2 cp = p * vec2(1.3, 2.1);
@@ -137,7 +138,7 @@ void main() {
 /* d = jour, n = nuit */
 const GLP = {
   clear: {
-    d: { top: [0.16, 0.42, 0.84], bot: [0.6, 0.79, 0.95], lit: [1, 1, 1], sh: [0.62, 0.68, 0.78], cover: 0.22, dark: 0 },
+    d: { top: [0.16, 0.42, 0.84], bot: [0.74, 0.84, 0.92], lit: [1, 1, 1], sh: [0.62, 0.68, 0.78], cover: 0.22, dark: 0 },
     n: { top: [0.015, 0.025, 0.07], bot: [0.07, 0.1, 0.2], lit: [0.2, 0.23, 0.3], sh: [0.05, 0.06, 0.09], cover: 0.1, dark: 0.2 },
   },
   partly: {
@@ -324,30 +325,38 @@ function buildScene(cond, night, windKmh) {
   return s;
 }
 
-function skyParams(cond, night, windKmh, sun) {
+/* nf : 0 = plein jour, 1 = pleine nuit (valeurs intermédiaires pendant le crépuscule) */
+function skyParams(cond, nf, windKmh, sun) {
+  const night = nf > 0.5;
   const s = buildScene(cond, night, windKmh);
-  const pal = GLP[s.sky][night ? 'n' : 'd'];
+  const P = GLP[s.sky];
+  const mix = (k) => {
+    const a = P.d[k];
+    const b = P.n[k];
+    return Array.isArray(a) ? a.map((v, i) => lerp(v, b[i], nf)) : lerp(a, b, nf);
+  };
   const elev = sun && isNum(sun.elevation) ? sun.elevation : night ? -20 : 30;
   const az = sun && isNum(sun.azimuth) ? sun.azimuth : 200;
   const clearish = s.sky === 'clear' || s.sky === 'partly';
   const sunUp = clamp((elev + 2) / 6, 0, 1);
-  let bot = pal.bot;
+  let bot = mix('bot');
   const twi = clearish && elev > -6 && elev < 8 ? 1 - Math.abs(elev - 1) / 7 : 0;
   if (twi > 0) bot = bot.map((v, i) => lerp(v, [0.98, 0.62, 0.42][i], clamp(twi, 0, 1) * 0.75));
   const wind = (1.3 + (isNum(windKmh) ? windKmh : 0) / 10) * (cond === 'windy' || cond === 'windy-variant' ? 2 : 1);
   const fog = { fog: 0.85, rainy: 0.12, pouring: 0.3, 'lightning-rainy': 0.2, snowy: 0.2, 'snowy-rainy': 0.25, hail: 0.15 }[cond] || 0;
+  const dayCover = clearish ? 1 : s.sky === 'cloudy' ? 0.5 : 0.2;
   return {
-    top: pal.top,
+    top: mix('top'),
     bot,
-    lit: pal.lit,
-    sh: pal.sh,
-    fogCol: night ? [0.18, 0.19, 0.22] : [0.86, 0.88, 0.89],
-    cover: pal.cover,
-    dark: pal.dark,
+    lit: mix('lit'),
+    sh: mix('sh'),
+    fogCol: [0.86, 0.88, 0.89].map((v, i) => lerp(v, [0.18, 0.19, 0.22][i], nf)),
+    cover: mix('cover'),
+    dark: mix('dark'),
     fog,
-    sunVis: night ? 0 : (clearish ? 1 : s.sky === 'cloudy' ? 0.5 : 0.2) * sunUp,
-    moonVis: night ? (clearish ? 1 : s.sky === 'cloudy' ? 0.5 : 0) : 0,
-    stars: night ? (s.sky === 'clear' ? 1 : s.sky === 'partly' ? 0.8 : s.sky === 'cloudy' ? 0.3 : 0) : 0,
+    sunVis: (1 - nf) * dayCover * sunUp,
+    moonVis: nf * (clearish ? 1 : s.sky === 'cloudy' ? 0.5 : 0),
+    stars: nf * (s.sky === 'clear' ? 1 : s.sky === 'partly' ? 0.8 : s.sky === 'cloudy' ? 0.3 : 0),
     sun: [clamp((az - 90) / 180, 0.08, 0.92), clamp(elev / 50, 0, 1)],
     moon: [0.78, 0],
     wind,
@@ -769,6 +778,7 @@ class WeatherFx {
 }
 
 
+
 const FX = { WeatherFx, buildScene, skyParams, QUALITY };
 
 class BandeauCard extends LitElement {
@@ -859,6 +869,11 @@ class BandeauCard extends LitElement {
     .screen.dark .tempbox { color: #111; }
     .screen.dark .big::before { color: rgba(255,255,255,0.05); }
 
+
+    /* transitions douces jour / nuit */
+    .screen, .screen .title, .screen .infos, .screen .icon {
+      transition: color 3s;
+    }
 
     .big {
       display: grid;
@@ -980,16 +995,20 @@ class BandeauCard extends LitElement {
     const hass = this.hass;
     const cond = hass?.states?.[c.weather]?.state || 'cloudy';
     const sunState = hass?.states?.[c.sun_entity || 'sun.sun'];
-    let night;
-    if (typeof c.force_night === 'boolean') night = c.force_night;
-    else if (cond === 'clear-night') night = true;
-    else if (sunState) night = sunState.state === 'below_horizon';
+    const tw = isNum(c.twilight) && c.twilight > 0 ? c.twilight : 5; // degrés de part et d'autre de l'horizon
+    const elev = parseFloat(sunState?.attributes?.elevation);
+    let nf;
+    if (typeof c.force_night === 'boolean') nf = c.force_night ? 1 : 0;
+    else if (cond === 'clear-night') nf = 1;
+    else if (!Number.isNaN(elev)) nf = clamp(0.5 - elev / (2 * tw), 0, 1);
+    else if (sunState) nf = sunState.state === 'below_horizon' ? 1 : 0;
     else {
       const h = new Date().getHours();
-      night = h < 7 || h >= 19;
+      nf = h < 7 || h >= 19 ? 1 : 0;
     }
+    nf = nf * nf * (3 - 2 * nf); // adoucit début et fin
     const wind = c.wind ? parseFloat(hass?.states?.[c.wind]?.state) : NaN;
-    return { cond: c.force_condition || cond, night, wind: Number.isNaN(wind) ? 0 : wind, sun: sunState?.attributes };
+    return { cond: c.force_condition || cond, night: nf > 0.5, nf, wind: Number.isNaN(wind) ? 0 : wind, sun: sunState?.attributes };
   }
 
   _isDark() {
@@ -1045,14 +1064,14 @@ class BandeauCard extends LitElement {
 
   _applyFx() {
     if (!this._fx || !this._animEnabled || !this.hass) return;
-    const { cond, night, wind, sun } = this._ctx();
+    const { cond, night, nf, wind, sun } = this._ctx();
     const key = `${cond}|${night}|${Math.round(wind / 15)}`;
     const first = this._sceneKey === null || this._sceneKey === undefined;
     if (key !== this._sceneKey) {
       this._sceneKey = key;
       this._fx.setScene(FX.buildScene(cond, night, wind));
     }
-    if (this._fx.sky) this._fx.setSky(FX.skyParams(cond, night, wind, sun), first);
+    if (this._fx.sky) this._fx.setSky(FX.skyParams(cond, nf, wind, sun), first);
   }
 
   connectedCallback() {
